@@ -11,8 +11,8 @@ use std::{
 use xmltree::{self, Element, XMLNode};
 
 use qdl::{
-    firehose_checksum_storage, firehose_patch, firehose_program_storage, firehose_read_storage,
-    get_path_from_device, types::QdlChan,
+    BOOTABLE_PART_NAMES, firehose_checksum_storage, firehose_patch, firehose_program_storage,
+    firehose_read_storage, get_path_from_device, types::QdlChan,
 };
 
 /// Fetch an attribute and parse it, attaching context on a missing key or a
@@ -107,8 +107,6 @@ fn parse_patch_cmd<T: QdlChan>(
         val,
     )
 }
-
-const BOOTABLE_PART_NAMES: [&str; 3] = ["xbl", "xbl_a", "sbl1"];
 
 // TODO: readbackverify
 fn parse_program_cmd<T: QdlChan>(
