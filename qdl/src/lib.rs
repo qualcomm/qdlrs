@@ -3,13 +3,14 @@
 use anstream::println;
 use anyhow::Context;
 use anyhow::Result;
+use gptman::{GPT, GPTHeader};
 use indexmap::{Equivalent, IndexMap};
 use owo_colors::OwoColorize;
 use parsers::firehose_parser_ack_nak;
 use serde::{Deserialize, Serialize};
 use std::cmp::min;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::str::{self, FromStr};
 use types::FirehoseResetMode;
@@ -23,6 +24,7 @@ use anyhow::bail;
 use pbr::{ProgressBar, Units};
 use xmltree::{self, Element, XMLNode};
 
+pub use gptman;
 pub mod parsers;
 pub mod sahara;
 #[cfg(feature = "serial")]
@@ -736,6 +738,79 @@ pub fn firehose_reset<T: QdlChan>(
     Ok(())
 }
 
+/// Read the primary GPT of a physical storage partition
+pub fn read_gpt_from_storage<T: QdlChan>(
+    channel: &mut T,
+    slot: u8,
+    phys_part_idx: u8,
+) -> Result<GPT> {
+    let mut buf = Cursor::new(Vec::<u8>::new());
+
+    // First, probe sector 1 to retrieve the GPT size
+    // Note, sector 0 contains a fake MBR as per the GPT spec ("Protective MBR")
+    firehose_read_storage(channel, &mut buf, 1, slot, phys_part_idx, 1)?;
+
+    buf.rewind()?;
+    let header = match GPTHeader::read_from(&mut buf) {
+        Ok(h) => h,
+        Err(e) => bail!("Couldn't parse the GPT header: {}", e),
+    };
+
+    // The entire primary GPT is located between sectors 0 and first_usable_lba
+    let gpt_len = header.first_usable_lba as usize;
+
+    // Then, read the entire GPT and parse it
+    buf.rewind()?;
+    firehose_read_storage(channel, &mut buf, gpt_len, slot, phys_part_idx, 0)?;
+
+    // Ignore the aforementioned MBR sector
+    buf.set_position(channel.fh_config().storage_sector_size as u64);
+    GPT::read_from(&mut buf, channel.fh_config().storage_sector_size as u64).map_err(|e| e.into())
+}
+
+/// Names of the partitions holding the primary bootloader, in order of
+/// preference
+pub const BOOTABLE_PART_NAMES: [&str; 3] = ["xbl", "xbl_a", "sbl1"];
+
+/// Pick the physical partition holding the primary bootloader
+///
+/// `parts` pairs physical partition indices with the names of the partitions
+/// on them. The first of [BOOTABLE_PART_NAMES] that turns up decides, and if
+/// it's on more than one physical partition, the first of those is picked.
+pub fn find_bootable_part<'a>(parts: impl IntoIterator<Item = (u8, &'a str)>) -> Option<u8> {
+    let parts: Vec<_> = parts.into_iter().collect();
+    BOOTABLE_PART_NAMES.iter().find_map(|name| {
+        parts
+            .iter()
+            .find(|(_, part)| part == name)
+            .map(|(idx, _)| *idx)
+    })
+}
+
+/// Find the physical partition holding the primary bootloader from the GPTs
+/// on the given ones
+///
+/// Physical partitions without a GPT that can be read are skipped. See
+/// [find_bootable_part] for how one is picked.
+pub fn firehose_find_bootable_part<T: QdlChan>(
+    channel: &mut T,
+    slot: u8,
+    phys_part_idxs: impl IntoIterator<Item = u8>,
+) -> Option<u8> {
+    let mut parts = Vec::new();
+    for idx in phys_part_idxs {
+        let Ok(gpt) = read_gpt_from_storage(channel, slot, idx) else {
+            continue;
+        };
+        parts.extend(
+            gpt.iter()
+                .filter(|(_, p)| p.is_used())
+                .map(|(_, p)| (idx, p.partition_name.as_str().to_string())),
+        );
+    }
+    find_bootable_part(parts.iter().map(|(idx, name)| (*idx, name.as_str())))
+}
+
 /// Mark a physical storage partition as bootable
 pub fn firehose_set_bootable<T: QdlChan>(channel: &mut T, drive_idx: u8) -> anyhow::Result<()> {
     let mut xml = firehose_xml_setup(
@@ -757,5 +832,32 @@ pub fn firehose_get_default_sector_size(t: &str) -> Option<usize> {
         FirehoseStorageType::Nvme => Some(512),
         FirehoseStorageType::Ufs => Some(4096),
         FirehoseStorageType::Spinor => Some(4096),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_bootable_part;
+
+    #[test]
+    fn bootable_part_ab_ufs() {
+        // As on the RB3 Gen 2, with a boot lun per slot
+        let parts = [
+            (0, "efi"),
+            (0, "rootfs"),
+            (1, "xbl_a"),
+            (1, "xbl_config_a"),
+            (2, "xbl_b"),
+            (2, "xbl_config_b"),
+        ];
+        assert_eq!(find_bootable_part(parts), Some(1));
+    }
+
+    #[test]
+    fn bootable_part_order() {
+        // xbl goes before xbl_a, which goes before sbl1, wherever they are
+        assert_eq!(find_bootable_part([(0, "sbl1"), (3, "xbl")]), Some(3));
+        assert_eq!(find_bootable_part([(4, "xbl_a"), (1, "xbl_a")]), Some(4));
+        assert_eq!(find_bootable_part([(0, "efi"), (0, "xbl_b")]), None);
     }
 }

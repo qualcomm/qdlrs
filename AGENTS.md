@@ -49,7 +49,7 @@ The main user-facing tool. Parses args with `clap`, constructs a `QdlDevice`, ru
 - **`src/main.rs`** — CLI entry point and subcommand dispatch.
 - **`src/flasher.rs`** — `flasher` subcommand: reads `rawprogramN.xml` and `patchN.xml`, drives `firehose_program_storage` and `firehose_patch` in sequence.
 - **`src/programfile.rs`** — parses rawprogram/patch XML files into operation structs.
-- **`src/util.rs`** — GPT helpers (`read_gpt_from_storage`, `find_part`, `print_partition_table`).
+- **`src/util.rs`** — GPT helpers (`find_part`, `print_partition_table`), built on `read_gpt_from_storage` from the library.
 
 ### `qramdump/` — `qramdump` binary
 Connects to a crashed device, runs Sahara in memory-debug mode, and dumps selected regions via `sahara_dump_regions`. Simpler than `cli/`; no Firehose stage.
