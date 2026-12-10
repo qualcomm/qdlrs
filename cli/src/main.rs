@@ -10,8 +10,9 @@ use qdl::sahara::{SaharaCmdModeCmd, SaharaMode, sahara_run, sahara_send_hello_rs
 use qdl::types::{FirehoseResetMode, FirehoseStorageType, QdlBackend, QdlDevice};
 use qdl::{firehose_configure, firehose_read, firehose_reset, types::FirehoseConfiguration};
 use qdl::{
-    firehose_get_default_sector_size, firehose_nop, firehose_peek, firehose_program_storage,
-    firehose_set_bootable, get_path_from_device, load_programmer_images, setup_target_device,
+    firehose_get_default_sector_size, firehose_get_storage_info, firehose_nop, firehose_peek,
+    firehose_program_storage, firehose_set_bootable, get_path_from_device, load_programmer_images,
+    setup_target_device,
 };
 use util::{
     find_part, print_partition_table, read_gpt_from_storage, read_storage_logical_partition,
@@ -93,6 +94,9 @@ enum Command {
         #[arg()]
         idx: u8,
     },
+
+    /// Print the size and type of the storage physical partition
+    StorageInfo,
 
     /// Write a partition
     Write {
@@ -393,6 +397,25 @@ fn main() -> Result<()> {
             firehose_reset(&mut qdl_dev, &FirehoseResetMode::from_str(&reset_mode)?, 0)?
         }
         Command::SetBootablePart { idx } => firehose_set_bootable(&mut qdl_dev, idx)?,
+        Command::StorageInfo => {
+            let info = firehose_get_storage_info(&mut qdl_dev, args.phys_part_idx)?;
+            println!(
+                "Physical partition {}: {} blocks of {} bytes ({} bytes)",
+                args.phys_part_idx,
+                info.total_blocks,
+                info.block_size,
+                info.size()
+            );
+            if let Some(num_physical) = info.num_physical {
+                println!("Physical partitions: {num_physical}");
+            }
+            if let Some(mem_type) = info.mem_type {
+                println!("Storage type: {mem_type}");
+            }
+            if let Some(prod_name) = info.prod_name {
+                println!("Product name: {prod_name}");
+            }
+        }
         Command::Write {
             part_name,
             file_path,
