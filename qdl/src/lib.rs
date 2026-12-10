@@ -3,13 +3,14 @@
 use anstream::println;
 use anyhow::Context;
 use anyhow::Result;
+use gptman::{GPT, GPTHeader};
 use indexmap::{Equivalent, IndexMap};
 use owo_colors::OwoColorize;
 use parsers::firehose_parser_ack_nak;
 use serde::{Deserialize, Serialize};
 use std::cmp::min;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::str::{self, FromStr};
 use types::FirehoseResetMode;
@@ -23,6 +24,7 @@ use anyhow::bail;
 use pbr::{ProgressBar, Units};
 use xmltree::{self, Element, XMLNode};
 
+pub use gptman;
 pub mod parsers;
 pub mod sahara;
 #[cfg(feature = "serial")]
@@ -734,6 +736,36 @@ pub fn firehose_reset<T: QdlChan>(
     let _ = channel.skip_until(0);
 
     Ok(())
+}
+
+/// Read the primary GPT of a physical storage partition
+pub fn read_gpt_from_storage<T: QdlChan>(
+    channel: &mut T,
+    slot: u8,
+    phys_part_idx: u8,
+) -> Result<GPT> {
+    let mut buf = Cursor::new(Vec::<u8>::new());
+
+    // First, probe sector 1 to retrieve the GPT size
+    // Note, sector 0 contains a fake MBR as per the GPT spec ("Protective MBR")
+    firehose_read_storage(channel, &mut buf, 1, slot, phys_part_idx, 1)?;
+
+    buf.rewind()?;
+    let header = match GPTHeader::read_from(&mut buf) {
+        Ok(h) => h,
+        Err(e) => bail!("Couldn't parse the GPT header: {}", e),
+    };
+
+    // The entire primary GPT is located between sectors 0 and first_usable_lba
+    let gpt_len = header.first_usable_lba as usize;
+
+    // Then, read the entire GPT and parse it
+    buf.rewind()?;
+    firehose_read_storage(channel, &mut buf, gpt_len, slot, phys_part_idx, 0)?;
+
+    // Ignore the aforementioned MBR sector
+    buf.set_position(channel.fh_config().storage_sector_size as u64);
+    GPT::read_from(&mut buf, channel.fh_config().storage_sector_size as u64).map_err(|e| e.into())
 }
 
 /// Mark a physical storage partition as bootable

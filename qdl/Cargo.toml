@@ -20,6 +20,7 @@ path = "src/lib.rs"
 anstream = "0.6.15"
 anyhow = "1.0"
 bincode = "1.3.3"
+gptman = "1.1.2"
 indexmap = "2.5.0"
 nusb = { version = "0.2.1", optional = true }
 owo-colors = "4.1.0"

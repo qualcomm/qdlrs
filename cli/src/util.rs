@@ -1,40 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
-use anyhow::{Result, bail};
-use gptman::{self, GPT, GPTHeader, GPTPartitionEntry};
+use anyhow::Result;
+use gptman::{self, GPTPartitionEntry};
 use owo_colors::OwoColorize;
-use std::io::{Cursor, Error, ErrorKind, Seek, Write};
+use std::io::{Error, ErrorKind, Write};
 
-use qdl::{self, firehose_read_storage, types::QdlChan};
-
-pub fn read_gpt_from_storage<T: QdlChan>(
-    channel: &mut T,
-    slot: u8,
-    phys_part_idx: u8,
-) -> Result<GPT> {
-    let mut buf = Cursor::new(Vec::<u8>::new());
-
-    // First, probe sector 1 to retrieve the GPT size
-    // Note, sector 0 contains a fake MBR as per the GPT spec ("Protective MBR")
-    firehose_read_storage(channel, &mut buf, 1, slot, phys_part_idx, 1)?;
-
-    buf.rewind()?;
-    let header = match GPTHeader::read_from(&mut buf) {
-        Ok(h) => h,
-        Err(e) => bail!("Couldn't parse the GPT header: {}", e),
-    };
-
-    // The entire primary GPT is located between sectors 0 and first_usable_lba
-    let gpt_len = header.first_usable_lba as usize;
-
-    // Then, read the entire GPT and parse it
-    buf.rewind()?;
-    firehose_read_storage(channel, &mut buf, gpt_len, slot, phys_part_idx, 0)?;
-
-    // Ignore the aforementioned MBR sector
-    buf.set_position(channel.fh_config().storage_sector_size as u64);
-    GPT::read_from(&mut buf, channel.fh_config().storage_sector_size as u64).map_err(|e| e.into())
-}
+use qdl::{self, firehose_read_storage, read_gpt_from_storage, types::QdlChan};
 
 pub fn find_part<T: QdlChan>(
     channel: &mut T,
