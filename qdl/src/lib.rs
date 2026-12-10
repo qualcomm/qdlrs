@@ -5,7 +5,7 @@ use anyhow::Context;
 use anyhow::Result;
 use indexmap::{Equivalent, IndexMap};
 use owo_colors::OwoColorize;
-use parsers::firehose_parser_ack_nak;
+use parsers::{firehose_parser_ack_nak, firehose_parser_storage_info};
 use serde::{Deserialize, Serialize};
 use std::cmp::min;
 use std::fs;
@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use std::str::{self, FromStr};
 use types::FirehoseResetMode;
 use types::FirehoseStatus;
+use types::FirehoseStorageInfo;
 use types::FirehoseStorageType;
 use types::QdlBackend;
 use types::QdlChan;
@@ -214,6 +215,19 @@ pub fn firehose_read<T: QdlChan>(
     channel: &mut T,
     response_parser: fn(&mut T, &IndexMap<String, String>) -> Result<FirehoseStatus, anyhow::Error>,
 ) -> Result<FirehoseStatus, anyhow::Error> {
+    firehose_read_with_log(channel, response_parser, |_| {})
+}
+
+/// Like [`firehose_read`], but also hands the value of every \<log\> message
+/// received before the response to `log_handler`
+///
+/// Some commands, like \<getstorageinfo\>, only report their results through
+/// log messages. The handler sees them regardless of whether they are printed.
+pub fn firehose_read_with_log<T: QdlChan>(
+    channel: &mut T,
+    response_parser: fn(&mut T, &IndexMap<String, String>) -> Result<FirehoseStatus, anyhow::Error>,
+    mut log_handler: impl FnMut(&str),
+) -> Result<FirehoseStatus, anyhow::Error> {
     let mut got_any_data = false;
     let mut pending: Vec<u8> = Vec::new();
 
@@ -279,6 +293,10 @@ pub fn firehose_read<T: QdlChan>(
             if let Some(XMLNode::Element(e)) = xml.children.first() {
                 // Check for a 'log' node and print out the message
                 if e.name == "log" {
+                    if let Some(val) = e.attributes.get("value") {
+                        log_handler(val);
+                    }
+
                     // The last message within the initial logspam should be this
                     // Try to match on it to not pay the USB xfer timeout penalty each time
                     if let Some(val) = e.attributes.get_key_value("value")
@@ -443,11 +461,13 @@ pub fn firehose_nop<T: QdlChan>(channel: &mut T) -> anyhow::Result<()> {
 }
 
 /// Get information about the physical partition of a storage medium (e.g. LUN)
-/// Prints to \<log\> only
+///
+/// The device reports it in a \<log\> message ahead of the ACK, which is picked
+/// up whether or not logs are printed.
 pub fn firehose_get_storage_info<T: QdlChan>(
     channel: &mut T,
     phys_part_idx: u8,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<FirehoseStorageInfo> {
     let mut xml = firehose_xml_setup(
         "getstorageinfo",
         &[("physical_partition_number", &phys_part_idx.to_string())],
@@ -455,7 +475,19 @@ pub fn firehose_get_storage_info<T: QdlChan>(
 
     firehose_write(channel, &mut xml)?;
 
-    firehose_read::<T>(channel, firehose_parser_ack_nak).and(Ok(()))
+    let mut info = None;
+    let status = firehose_read_with_log(channel, firehose_parser_ack_nak, |log| {
+        if info.is_none() {
+            info = firehose_parser_storage_info(log);
+        }
+    })?;
+    if status != FirehoseStatus::Ack {
+        bail!("Device NAKed <getstorageinfo> for physical partition {phys_part_idx}");
+    }
+
+    info.with_context(|| {
+        format!("Device didn't report storage info for physical partition {phys_part_idx}")
+    })
 }
 
 /// Alter Device (TODO: or Host) storage

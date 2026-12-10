@@ -25,6 +25,7 @@ nusb = { version = "0.2.1", optional = true }
 owo-colors = "4.1.0"
 pbr = "1.1.1"
 serde = { version = "1.0.210", features = ["derive"] }
+serde_json = "1.0"
 serde_repr = "0.1.19"
 serial2 = { version = "0.2.28", optional = true }
 xmltree = { version = "0.11.0", features = ["attribute-order"] }

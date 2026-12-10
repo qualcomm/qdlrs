@@ -38,6 +38,7 @@ Commands:
   print-gpt          Print the GPT table
   reset              Restart the device
   set-bootable-part  Mark physical storage partition as bootable
+  storage-info       Print the size and type of the storage physical partition
   write              Write a partition
   help               Print this message or the help of the given subcommand(s)
 
@@ -173,6 +174,15 @@ qdl-rs -l prog_firehose_ddr.elf -s ufs --phys-part-idx 0 write boot boot.img
 
 ```
 qdl-rs -l prog_firehose_ddr.elf -s ufs --phys-part-idx 4 print-gpt
+```
+
+</details>
+
+<details>
+<summary>Print the size of LUN4</summary>
+
+```
+qdl-rs -l prog_firehose_ddr.elf -s ufs --phys-part-idx 4 storage-info
 ```
 
 </details>
