@@ -19,6 +19,28 @@ pub enum FirehoseStatus {
     Nak = 1,
 }
 
+/// Geometry of a physical storage partition, as reported by \<getstorageinfo\>
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct FirehoseStorageInfo {
+    /// Number of blocks (sectors) in the physical partition
+    pub total_blocks: u64,
+    /// Size of a block in bytes
+    pub block_size: u64,
+    /// Number of physical partitions on the storage
+    pub num_physical: Option<u32>,
+    /// Storage type, e.g. "eMMC" or "UFS"
+    pub mem_type: Option<String>,
+    /// Product name of the storage
+    pub prod_name: Option<String>,
+}
+
+impl FirehoseStorageInfo {
+    /// Size of the physical partition in bytes
+    pub fn size(&self) -> u64 {
+        self.total_blocks * self.block_size
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum QdlBackend {
     Serial,

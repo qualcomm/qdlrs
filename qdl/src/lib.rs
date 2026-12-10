@@ -5,7 +5,7 @@ use anyhow::Context;
 use anyhow::Result;
 use indexmap::{Equivalent, IndexMap};
 use owo_colors::OwoColorize;
-use parsers::firehose_parser_ack_nak;
+use parsers::{firehose_parser_ack_nak, firehose_parser_storage_info};
 use serde::{Deserialize, Serialize};
 use std::cmp::min;
 use std::fs;
@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use std::str::{self, FromStr};
 use types::FirehoseResetMode;
 use types::FirehoseStatus;
+use types::FirehoseStorageInfo;
 use types::FirehoseStorageType;
 use types::QdlBackend;
 use types::QdlChan;
@@ -460,11 +461,13 @@ pub fn firehose_nop<T: QdlChan>(channel: &mut T) -> anyhow::Result<()> {
 }
 
 /// Get information about the physical partition of a storage medium (e.g. LUN)
-/// Prints to \<log\> only
+///
+/// The device reports it in a \<log\> message ahead of the ACK, which is picked
+/// up whether or not logs are printed.
 pub fn firehose_get_storage_info<T: QdlChan>(
     channel: &mut T,
     phys_part_idx: u8,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<FirehoseStorageInfo> {
     let mut xml = firehose_xml_setup(
         "getstorageinfo",
         &[("physical_partition_number", &phys_part_idx.to_string())],
@@ -472,7 +475,19 @@ pub fn firehose_get_storage_info<T: QdlChan>(
 
     firehose_write(channel, &mut xml)?;
 
-    firehose_read::<T>(channel, firehose_parser_ack_nak).and(Ok(()))
+    let mut info = None;
+    let status = firehose_read_with_log(channel, firehose_parser_ack_nak, |log| {
+        if info.is_none() {
+            info = firehose_parser_storage_info(log);
+        }
+    })?;
+    if status != FirehoseStatus::Ack {
+        bail!("Device NAKed <getstorageinfo> for physical partition {phys_part_idx}");
+    }
+
+    info.with_context(|| {
+        format!("Device didn't report storage info for physical partition {phys_part_idx}")
+    })
 }
 
 /// Alter Device (TODO: or Host) storage

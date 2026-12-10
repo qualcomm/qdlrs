@@ -9,6 +9,7 @@ use std::str::FromStr;
 
 use crate::{
     FirehoseResetMode, FirehoseStatus, QdlChan, firehose_configure, firehose_read, firehose_reset,
+    types::FirehoseStorageInfo,
 };
 
 /// The highest protocol version currently supported by the library
@@ -99,4 +100,83 @@ pub fn firehose_parser_configure_response<T: QdlChan>(
     }
 
     Ok(FirehoseStatus::Ack)
+}
+
+/// Pick the storage geometry out of a \<getstorageinfo\> log message
+///
+/// The device reports it as a JSON object embedded in a log message, e.g.
+/// `INFO: {"storage_info": {"total_blocks":61071360, "block_size":512, ...}}`.
+/// Returns None for any other log message.
+pub fn firehose_parser_storage_info(log: &str) -> Option<FirehoseStorageInfo> {
+    #[derive(serde::Deserialize)]
+    struct Report {
+        storage_info: FirehoseStorageInfo,
+    }
+
+    let json = &log[log.find('{')?..];
+    // Take the first JSON value only, in case anything follows it
+    let report = serde_json::Deserializer::from_str(json)
+        .into_iter::<Report>()
+        .next()?
+        .ok()?;
+    Some(report.storage_info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_info_emmc() {
+        // As reported by an Arduino UNO Q, serial number zeroed
+        let info = firehose_parser_storage_info(
+            r#"INFO: {"storage_info": {"total_blocks":61071360, "block_size":512, "page_size":512, "num_physical":4, "manufacturer_id":21, "serial_num":0, "fw_version":"1","mem_type":"eMMC","prod_name":"BUTC42"}}"#,
+        )
+        .unwrap();
+        assert_eq!(info.total_blocks, 61071360);
+        assert_eq!(info.block_size, 512);
+        assert_eq!(info.size(), 31268536320);
+        assert_eq!(info.num_physical, Some(4));
+        assert_eq!(info.mem_type.as_deref(), Some("eMMC"));
+        assert_eq!(info.prod_name.as_deref(), Some("BUTC42"));
+    }
+
+    #[test]
+    fn storage_info_ufs() {
+        // As reported for LUN0 of an RB3 Gen 2, serial number zeroed
+        let info = firehose_parser_storage_info(
+            r#"INFO: {"storage_info": {"total_blocks":30431232, "block_size":4096, "page_size":4096, "num_physical":6, "manufacturer_id":462, "serial_num":0, "fw_version":"700","mem_type":"UFS","prod_name":"KM2L9001CM-B518"}}"#,
+        )
+        .unwrap();
+        assert_eq!(info.total_blocks, 30431232);
+        assert_eq!(info.block_size, 4096);
+        assert_eq!(info.size(), 124646326272);
+        assert_eq!(info.num_physical, Some(6));
+        assert_eq!(info.mem_type.as_deref(), Some("UFS"));
+        assert_eq!(info.prod_name.as_deref(), Some("KM2L9001CM-B518"));
+    }
+
+    #[test]
+    fn storage_info_only_geometry() {
+        let info = firehose_parser_storage_info(
+            r#"INFO: {"storage_info": {"total_blocks":2048, "block_size":4096}} trailing"#,
+        )
+        .unwrap();
+        assert_eq!(info.size(), 2048 * 4096);
+        assert_eq!(info.num_physical, None);
+    }
+
+    #[test]
+    fn storage_info_other_logs() {
+        assert_eq!(
+            firehose_parser_storage_info("INFO: Binary build date"),
+            None
+        );
+        assert_eq!(firehose_parser_storage_info(r#"INFO: {"other": 1}"#), None);
+        assert_eq!(
+            firehose_parser_storage_info(r#"INFO: {"storage_info": {"block_size":512}}"#),
+            None
+        );
+        assert_eq!(firehose_parser_storage_info("INFO: {broken"), None);
+    }
 }
