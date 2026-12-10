@@ -114,7 +114,7 @@ fn parse_program_cmd<T: QdlChan>(
     program_file_dir: &Path,
     attrs: &IndexMap<String, String>,
     allow_missing_files: bool,
-    bootable_part_idx: &mut Option<u8>,
+    bootloader_parts: &mut Vec<(u8, String)>,
     verbose: bool,
 ) -> anyhow::Result<()> {
     let sector_size = parse_attr::<usize>(attrs, "SECTOR_SIZE_IN_BYTES")?;
@@ -143,7 +143,7 @@ fn parse_program_cmd<T: QdlChan>(
         return Ok(());
     }
     if BOOTABLE_PART_NAMES.contains(&&label[..]) {
-        *bootable_part_idx = Some(phys_part_idx);
+        bootloader_parts.push((phys_part_idx, label.clone()));
     }
 
     let filename = get_attr(attrs, "filename")?;
@@ -179,6 +179,8 @@ fn parse_program_cmd<T: QdlChan>(
     )
 }
 
+/// Runs the operations in a program file, returning the physical partition
+/// and label of each bootloader partition it programs
 // TODO: there's some funny optimizations to make here, such as OoO loading files into memory, or doing things while we're waiting on the device to finish
 pub fn parse_program_xml<T: QdlChan>(
     channel: &mut T,
@@ -187,8 +189,8 @@ pub fn parse_program_xml<T: QdlChan>(
     out_dir: &Path,
     allow_missing_files: bool,
     verbose: bool,
-) -> anyhow::Result<Option<u8>> {
-    let mut bootable_part_idx: Option<u8> = None;
+) -> anyhow::Result<Vec<(u8, String)>> {
+    let mut bootloader_parts = Vec::new();
 
     // First make sure we have all the necessary files (and fail unless specified otherwise)
     for node in xml.children.iter() {
@@ -222,7 +224,7 @@ pub fn parse_program_xml<T: QdlChan>(
                     program_file_dir,
                     &e.attributes,
                     allow_missing_files,
-                    &mut bootable_part_idx,
+                    &mut bootloader_parts,
                     verbose,
                 )?,
                 "read" => parse_read_cmd(channel, out_dir, &e.attributes, false)?,
@@ -235,5 +237,5 @@ pub fn parse_program_xml<T: QdlChan>(
         }
     }
 
-    Ok(bootable_part_idx)
+    Ok(bootloader_parts)
 }

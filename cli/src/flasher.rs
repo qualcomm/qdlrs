@@ -2,8 +2,8 @@
 // Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
 use anyhow::{Context, Result, bail};
 use programfile::parse_program_xml;
-use qdl::firehose_set_bootable;
 use qdl::types::QdlChan;
+use qdl::{find_bootable_part, firehose_set_bootable};
 
 use std::fs::{self};
 use std::path::Path;
@@ -27,7 +27,7 @@ pub(crate) fn run_flash<T: QdlChan>(
         false => "/tmp/out/",
     };
 
-    let mut bootable_part_idx: Option<u8> = None;
+    let mut bootloader_parts = Vec::new();
     for program_file_path in file_paths {
         let path = Path::new(&program_file_path);
         if !path.is_file() {
@@ -42,19 +42,24 @@ pub(crate) fn run_flash<T: QdlChan>(
             .with_context(|| format!("Couldn't parse program file {} as XML", path.display()))?;
 
         // Parse the program/patch XMLs and flash away
-        if let Some(n) = parse_program_xml(
+        bootloader_parts.extend(parse_program_xml(
             channel,
             &xml,
             program_file_dir,
             Path::new(tmp_path_string), // TODO
             true,                       // TODO
             verbose,
-        )? {
-            bootable_part_idx = Some(n)
-        };
+        )?);
     }
 
-    // Mark the correct LUN (or any other kind of physical partition) as bootable
+    // Mark the correct LUN (or any other kind of physical partition) as
+    // bootable. A/B layouts can program a bootloader to more than one, so pick
+    // the same one qdl does rather than whichever came last.
+    let bootable_part_idx = find_bootable_part(
+        bootloader_parts
+            .iter()
+            .map(|(idx, label)| (*idx, label.as_str())),
+    );
     if let Some(bootable_part_idx) = bootable_part_idx {
         println!("Setting partition {} as bootable!", bootable_part_idx);
         firehose_set_bootable(channel, bootable_part_idx)?;
