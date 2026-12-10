@@ -214,6 +214,19 @@ pub fn firehose_read<T: QdlChan>(
     channel: &mut T,
     response_parser: fn(&mut T, &IndexMap<String, String>) -> Result<FirehoseStatus, anyhow::Error>,
 ) -> Result<FirehoseStatus, anyhow::Error> {
+    firehose_read_with_log(channel, response_parser, |_| {})
+}
+
+/// Like [`firehose_read`], but also hands the value of every \<log\> message
+/// received before the response to `log_handler`
+///
+/// Some commands, like \<getstorageinfo\>, only report their results through
+/// log messages. The handler sees them regardless of whether they are printed.
+pub fn firehose_read_with_log<T: QdlChan>(
+    channel: &mut T,
+    response_parser: fn(&mut T, &IndexMap<String, String>) -> Result<FirehoseStatus, anyhow::Error>,
+    mut log_handler: impl FnMut(&str),
+) -> Result<FirehoseStatus, anyhow::Error> {
     let mut got_any_data = false;
     let mut pending: Vec<u8> = Vec::new();
 
@@ -279,6 +292,10 @@ pub fn firehose_read<T: QdlChan>(
             if let Some(XMLNode::Element(e)) = xml.children.first() {
                 // Check for a 'log' node and print out the message
                 if e.name == "log" {
+                    if let Some(val) = e.attributes.get("value") {
+                        log_handler(val);
+                    }
+
                     // The last message within the initial logspam should be this
                     // Try to match on it to not pay the USB xfer timeout penalty each time
                     if let Some(val) = e.attributes.get_key_value("value")
