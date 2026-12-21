@@ -20,5 +20,5 @@ qdl = { path = "../qdl/", features = ["serial", "usb"] }
 gptman = "1.1.2"
 indexmap = "2.5.0"
 owo-colors = "4.1.0"
-xmltree = { version = "0.11.0", features = ["attribute-order"] }
+xmltree = { version = "0.12.0", features = ["attribute-order"] }
 itertools = "0.14.0"
