@@ -16,6 +16,8 @@ cargo run --bin qramdump -- <args>
 
 CI runs `fmt`, `clippy`, `build`, and `test` on Linux, macOS, and Windows (x86 and ARM). All warnings are fatal.
 
+CI also has an `msrv` job. It builds and tests with the minimum supported Rust version (MSRV), then builds again with every direct dependency at the lowest version its requirement allows. The MSRV is the `rust-version` in each crate's `Cargo.toml`; read it from there (e.g. `cargo metadata --no-deps --format-version 1 | jq -r '.packages[].rust_version'`) rather than assuming a version. When code needs a newer Rust or a newer release of a dependency, raise `rust-version` or the requirement in `Cargo.toml` in the same commit. To reproduce the minimal versions build locally, take the pinned nightly from the `msrv` job in `.github/workflows/build.yml` and run `cargo +<nightly> update -Z direct-minimal-versions && cargo +<rust-version> build --all-targets --all-features`, then `git checkout Cargo.lock`.
+
 **Every commit must build and pass all CI checks on its own, not just the branch tip.** `git bisect` must never land on a commit that fails to build *or that is functionally broken* — each commit has to leave the tree in a working state, not merely a compiling one. So a fix split across multiple commits has to keep each intermediate state both green and functional. When authoring or splitting commits, verify each one individually (`cargo build`, `cargo clippy --all-targets --all-features` with `RUSTFLAGS="-Dwarnings"`, `cargo fmt -- --check`, `cargo test`) before moving on.
 
 Commits must be signed off with `git commit -s` per the DCO. **The AI agent must never add a `Signed-off-by` tag** — sign-off attests to the Developer Certificate of Origin and must be applied by a human.
