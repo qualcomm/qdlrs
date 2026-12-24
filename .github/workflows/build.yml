@@ -59,3 +59,12 @@ jobs:
       run: cargo build --locked --all-targets --all-features
     - name: Run tests
       run: cargo test --locked
+
+    - name: Resolve the minimal direct dependency versions
+      env:
+        NIGHTLY: nightly-2026-12-01
+      run: |
+        rustup toolchain install "$NIGHTLY" --profile minimal
+        cargo +"$NIGHTLY" update -Z direct-minimal-versions
+    - name: Build with minimal dependency versions
+      run: cargo build --locked --all-targets --all-features
