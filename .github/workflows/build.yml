@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-Dwarnings"
@@ -19,10 +22,12 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Rust Cache save/restore
-      uses: Swatinem/rust-cache@v2.9.2
+      uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       with:
         save-if: ${{ github.ref == 'refs/heads/main' }}
 
@@ -34,3 +39,32 @@ jobs:
       run: cargo build --verbose
     - name: Run tests
       run: cargo test --verbose
+
+  msrv:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Install the minimum supported Rust version
+      run: |
+        msrv=$(cargo metadata --no-deps --format-version 1 |
+          jq -r '[.packages[].rust_version] | unique | sort_by(split(".") | map(tonumber)) | last')
+        rustup toolchain install "$msrv" --profile minimal
+        rustup override set "$msrv"
+
+    - name: Build
+      run: cargo build --locked --all-targets --all-features
+    - name: Run tests
+      run: cargo test --locked
+
+    - name: Resolve the minimal direct dependency versions
+      env:
+        NIGHTLY: nightly-2026-12-01
+      run: |
+        rustup toolchain install "$NIGHTLY" --profile minimal
+        cargo +"$NIGHTLY" update -Z direct-minimal-versions
+    - name: Build with minimal dependency versions
+      run: cargo build --locked --all-targets --all-features

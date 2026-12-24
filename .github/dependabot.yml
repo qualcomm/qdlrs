@@ -1,11 +1,19 @@
-# To get started with Dependabot version updates, you'll need to specify which
-# package ecosystems to update and where the package manifests are located.
-# Please see the documentation for all configuration options:
-# https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
-
 version: 2
 updates:
-  - package-ecosystem: "github-actions" # See documentation for possible values
-    directory: "/" # This points to .github/workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
-      interval: "daily"
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+  - package-ecosystem: "cargo"
+    directory: "/"
+    # Cargo defaults to versioning-strategy "increase-if-necessary"
+    # (dependabot/dependabot-core#14306): Cargo.toml is only changed when
+    # a release falls outside the current requirement. Setting it
+    # explicitly is rejected, as the cargo schema only accepts
+    # "lockfile-only" and "auto" (dependabot/dependabot-core#12392).
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7

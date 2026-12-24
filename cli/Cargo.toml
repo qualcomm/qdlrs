@@ -2,6 +2,7 @@
 name = "qdl-rs"
 version = "0.1.1"
 edition = "2024"
+rust-version = "1.88"
 authors = ["Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>"]
 license = "BSD-3-Clause"
 # description = "XXXXX"
